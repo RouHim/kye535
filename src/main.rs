@@ -2,20 +2,25 @@ use std::ffi::CString;
 
 mod device;
 mod protocol;
+mod ui;
 
 use clap::{Parser, Subcommand};
 use hidapi::HidApi;
 use protocol::Command;
 
 #[derive(Parser)]
-#[command(name = "kye535", version, about = "Control the KYE Navigator 535 gaming mouse (0458:006a)")]
+#[command(name = "kye535", version, about = "Control the KYE Navigator 535 gaming mouse (0458:006a) — CLI + GUI")]
 struct Cli {
     /// Override device path (e.g. /dev/hidraw0); bypasses VID/PID discovery.
     #[arg(long, global = true, value_name = "PATH")]
     device: Option<String>,
 
+    /// Launch the native GUI (also the default when no subcommand is given).
+    #[arg(long, global = true)]
+    gui: bool,
+
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
@@ -55,6 +60,8 @@ enum Cmd {
     },
     /// Switch the active on-device profile (0..=4) via the verified single-packet opcode.
     Profile { index: u8 },
+    /// Launch the native GUI.
+    Gui,
 }
 
 fn fmt_wire(cmd: &Command) -> String {
@@ -72,10 +79,29 @@ fn open_device(api: &HidApi, override_path: Option<&str>) -> Result<hidapi::HidD
 }
 
 fn main() {
+    let raw_args: Vec<String> = std::env::args().collect();
+    let wants_gui = raw_args.len() == 1 || raw_args.iter().any(|a| a == "gui" || a == "--gui");
+    if wants_gui {
+        if let Err(e) = ui::run_gui() {
+            eprintln!("gui error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let cli = Cli::parse();
+    if cli.gui || cli.cmd.is_none() {
+        if let Err(e) = ui::run_gui() {
+            eprintln!("gui error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    let cmd = cli.cmd.unwrap();
     let res: Result<(), String> = (|| {
         let api = HidApi::new().map_err(|e| e.to_string())?;
-        match cli.cmd {
+        match cmd {
             Cmd::Info => {
                 let mut any = false;
                 for d in api.device_list() {
@@ -210,6 +236,10 @@ fn main() {
                     Err(e) => eprintln!("sent set-button header; read-back: {e}"),
                 }
                 Ok(())
+            }
+            Cmd::Gui => {
+                // handled above; fall through to gui
+                return Ok(());
             }
         }
     })();

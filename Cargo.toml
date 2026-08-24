@@ -7,3 +7,4 @@ edition = "2024"
 hidapi = "2"
 clap = { version = "4", features = ["derive"] }
 hex = "0.4"
+iced = "0.14"
